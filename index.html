@@ -1,0 +1,986 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Downtime Recorder</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Malgun Gothic', 'Segoe UI', sans-serif; background: #f0f2f5; color: #222; min-height: 100vh; }
+
+    header { background: #1a56db; color: white; padding: 12px 20px; display: flex; align-items: center; gap: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.18); }
+    header h1 { font-size: 1.1rem; font-weight: 700; flex: 1; }
+    #machine-badge { background: rgba(255,255,255,0.2); padding: 5px 13px; border-radius: 20px; font-size: 0.85rem; cursor: pointer; user-select: none; white-space: nowrap; }
+    #machine-badge:hover { background: rgba(255,255,255,0.35); }
+    .lang-btns { display: flex; gap: 4px; }
+    .lang-btn { background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.3); color: white; border-radius: 6px; padding: 4px 9px; font-size: 0.77rem; cursor: pointer; font-family: inherit; transition: background 0.15s; }
+    .lang-btn:hover { background: rgba(255,255,255,0.3); }
+    .lang-btn.active { background: white; color: #1a56db; font-weight: 700; }
+
+    .sheets-status { display: flex; align-items: center; gap: 6px; font-size: 0.78rem; background: rgba(255,255,255,0.15); padding: 4px 10px; border-radius: 20px; cursor: pointer; white-space: nowrap; }
+    .sheets-status:hover { background: rgba(255,255,255,0.25); }
+    .sheets-dot { width: 7px; height: 7px; border-radius: 50%; background: #9ca3af; flex-shrink: 0; }
+    .sheets-dot.connected { background: #4ade80; }
+
+    .container { max-width: 780px; margin: 0 auto; padding: 20px 14px; }
+
+    .date-nav { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; position: relative; }
+    .date-nav button { background: white; border: 1px solid #d1d5db; border-radius: 7px; padding: 7px 14px; cursor: pointer; font-size: 1rem; }
+    .date-nav button:hover { background: #e5e7eb; }
+    #date-display { font-size: 1.05rem; font-weight: 600; flex: 1; text-align: center; cursor: pointer; text-decoration: underline dotted #9ca3af; }
+    #today-btn { font-size: 0.8rem; color: #1a56db; background: #eff6ff; border-color: #bfdbfe; padding: 7px 11px; }
+
+    /* 달력 팝업 */
+    #dp-popup { display:none; position:fixed; background:white; border:1px solid #d1d5db; border-radius:10px; box-shadow:0 4px 20px rgba(0,0,0,0.15); padding:12px; z-index:200; width:252px; max-width:calc(100vw - 16px); box-sizing:border-box; }
+    #dp-popup.open { display:block; }
+    .dp-header { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+    .dp-nav { background:none; border:none; cursor:pointer; font-size:1rem; padding:4px 8px; border-radius:5px; color:#374151; }
+    .dp-nav:hover { background:#f3f4f6; }
+    .dp-title { font-size:0.88rem; font-weight:700; color:#1a56db; cursor:pointer; padding:4px 8px; border-radius:5px; border:none; background:none; font-family:inherit; }
+    .dp-title:hover { background:#eff6ff; }
+    .dp-grid { display:grid; grid-template-columns:repeat(7,1fr); gap:2px; }
+    .dp-dow { font-size:0.68rem; color:#9ca3af; text-align:center; padding:3px 0; font-weight:600; }
+    .dp-day { font-size:0.8rem; text-align:center; padding:5px 0; border-radius:5px; cursor:pointer; color:#374151; border:none; background:none; font-family:inherit; width:100%; }
+    .dp-day:hover:not(.empty) { background:#eff6ff; color:#1a56db; }
+    .dp-day.today { color:#1a56db; font-weight:700; }
+    .dp-day.selected { background:#1a56db !important; color:white !important; font-weight:700; }
+    .dp-day.other-month { color:#d1d5db; }
+    .dp-day.empty { cursor:default; }
+    .dp-month-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+    .dp-month-btn { font-size:0.8rem; padding:8px 4px; border:1.5px solid #e5e7eb; border-radius:6px; cursor:pointer; background:none; font-family:inherit; color:#374151; }
+    .dp-month-btn:hover { border-color:#1a56db; color:#1a56db; background:#eff6ff; }
+    .dp-month-btn.selected { background:#1a56db; color:white; border-color:#1a56db; }
+
+    .summary-bar { display: flex; gap: 12px; margin-bottom: 18px; }
+    .summary-card { flex: 1; background: white; border-radius: 10px; padding: 14px 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.07); text-align: center; }
+    .summary-card .val { font-size: 1.55rem; font-weight: 700; color: #1a56db; }
+    .summary-card .lbl { font-size: 0.75rem; color: #6b7280; margin-top: 2px; }
+
+    .records-section { background: white; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.07); margin-bottom: 18px; overflow: hidden; }
+    .section-header { padding: 13px 18px; border-bottom: 1px solid #f3f4f6; font-weight: 600; font-size: 0.9rem; color: #374151; }
+    .record-item { padding: 13px 18px; border-bottom: 1px solid #f9fafb; display: grid; grid-template-columns: 100px 1fr auto; gap: 12px; align-items: start; }
+    .record-item:last-child { border-bottom: none; }
+    .record-time { font-size: 0.83rem; color: #6b7280; }
+    .record-time .duration { display: block; font-weight: 700; color: #dc2626; margin-top: 3px; font-size: 0.88rem; }
+    .record-content .reason { font-weight: 600; font-size: 0.93rem; margin-bottom: 2px; }
+    .record-content .notes { font-size: 0.8rem; color: #6b7280; }
+    .record-actions { display: flex; gap: 4px; align-items: center; }
+    .btn-icon { background: none; border: none; cursor: pointer; padding: 4px 6px; border-radius: 4px; font-size: 0.85rem; color: #9ca3af; }
+    .btn-icon:hover { background: #f3f4f6; color: #374151; }
+    .btn-icon.del:hover { background: #fee2e2; color: #dc2626; }
+    .empty-msg { padding: 36px; text-align: center; color: #9ca3af; font-size: 0.88rem; }
+
+    .form-section { background: white; border-radius: 10px; box-shadow: 0 1px 3px rgba(0,0,0,0.07); padding: 20px; margin-bottom: 18px; }
+    .form-section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .form-section-header h2 { font-size: 0.92rem; font-weight: 600; color: #374151; }
+    .btn-manage-reasons { background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 6px; padding: 5px 11px; font-size: 0.78rem; color: #374151; cursor: pointer; font-family: inherit; display: flex; align-items: center; gap: 5px; }
+    .btn-manage-reasons:hover { background: #e5e7eb; }
+
+    .time-btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 16px; }
+    .time-btn { border: 2px solid #d1d5db; border-radius: 10px; padding: 14px 10px; cursor: pointer; text-align: center; background: #f9fafb; transition: all 0.15s; user-select: none; }
+    .time-btn:hover { border-color: #6b7280; background: #f3f4f6; }
+    .time-btn.set { border-color: #059669; background: #ecfdf5; }
+    .time-btn.set-end { border-color: #dc2626; background: #fef2f2; }
+    .time-btn .tb-label { font-size: 0.78rem; font-weight: 600; color: #6b7280; text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: 6px; }
+    .time-btn.set .tb-label { color: #059669; }
+    .time-btn.set-end .tb-label { color: #dc2626; }
+    .time-btn .tb-time { font-size: 1.7rem; font-weight: 700; color: #9ca3af; letter-spacing: 0.02em; line-height: 1; }
+    .time-btn.set .tb-time { color: #065f46; }
+    .time-btn.set-end .tb-time { color: #991b1b; }
+    .time-btn .tb-hint { font-size: 0.73rem; color: #9ca3af; margin-top: 5px; }
+    .time-btn.set .tb-hint, .time-btn.set-end .tb-hint { color: #6b7280; }
+
+    /* 시간 수동 수정 입력 */
+    .tb-time-edit {
+      display: none;
+      font-size: 1.5rem; font-weight: 700;
+      border: none; background: transparent;
+      text-align: center; width: 100%;
+      outline: none; font-family: inherit;
+      letter-spacing: 0.02em; line-height: 1;
+      cursor: pointer; padding: 0;
+    }
+    .time-btn.set .tb-time { display: none; }
+    .time-btn.set .tb-time-edit { display: block; color: #065f46; }
+    .time-btn.set-end .tb-time { display: none; }
+    .time-btn.set-end .tb-time-edit { display: block; color: #991b1b; }
+
+    .reason-label { font-size: 0.82rem; font-weight: 600; color: #374151; margin-bottom: 8px; }
+    .reason-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 7px; margin-bottom: 14px; }
+    .reason-btn { border: 1.5px solid #d1d5db; border-radius: 8px; padding: 9px 6px; cursor: pointer; text-align: center; background: white; font-size: 0.82rem; font-family: inherit; color: #374151; transition: all 0.12s; line-height: 1.25; }
+    .reason-btn:hover { border-color: #1a56db; color: #1a56db; background: #eff6ff; }
+    .reason-btn.selected { border-color: #1a56db; background: #1a56db; color: white; font-weight: 600; }
+
+    .notes-group { margin-bottom: 14px; }
+    .notes-group label { font-size: 0.82rem; font-weight: 600; color: #374151; display: block; margin-bottom: 5px; }
+    textarea { width: 100%; border: 1.5px solid #d1d5db; border-radius: 7px; padding: 8px 10px; font-size: 0.88rem; font-family: inherit; resize: vertical; min-height: 56px; outline: none; }
+    textarea:focus { border-color: #1a56db; }
+    .form-actions { display: flex; gap: 10px; }
+    .btn-primary { flex: 1; background: #1a56db; color: white; border: none; border-radius: 8px; padding: 12px; font-size: 0.95rem; font-weight: 700; cursor: pointer; font-family: inherit; transition: background 0.15s; }
+    .btn-primary:hover { background: #1e40af; }
+    .btn-secondary { background: white; color: #374151; border: 1.5px solid #d1d5db; border-radius: 8px; padding: 12px 18px; font-size: 0.88rem; cursor: pointer; font-family: inherit; }
+    .btn-secondary:hover { background: #f9fafb; }
+
+    .export-section { display: flex; gap: 10px; }
+    .btn-export { flex: 1; background: #059669; color: white; border: none; border-radius: 8px; padding: 12px; font-size: 0.9rem; font-weight: 600; cursor: pointer; font-family: inherit; transition: background 0.15s; }
+    .btn-export:hover { background: #047857; }
+    .btn-export-all { flex: 1; background: #7c3aed; color: white; border: none; border-radius: 8px; padding: 12px; font-size: 0.9rem; font-weight: 600; cursor: pointer; font-family: inherit; transition: background 0.15s; }
+    .btn-export-all:hover { background: #6d28d9; }
+
+    .modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 100; align-items: center; justify-content: center; padding: 16px; }
+    .modal-overlay.open { display: flex; }
+    .modal { background: white; border-radius: 12px; padding: 24px; width: 100%; max-width: 360px; box-shadow: 0 10px 40px rgba(0,0,0,0.2); max-height: 90vh; overflow-y: auto; }
+    .modal h2 { font-size: 1.05rem; margin-bottom: 14px; }
+    .modal p { font-size: 0.85rem; color: #6b7280; margin-bottom: 12px; }
+    .modal-actions { display: flex; gap: 10px; margin-top: 16px; }
+    .modal input[type="text"] { width: 100%; margin-bottom: 14px; padding: 9px 12px; font-size: 0.92rem; border: 1.5px solid #d1d5db; border-radius: 7px; outline: none; font-family: inherit; }
+    .modal input[type="text"]:focus { border-color: #1a56db; }
+
+    #sheets-modal .modal { max-width: 480px; }
+    .sheets-url-input { width: 100%; padding: 9px 12px; font-size: 0.82rem; border: 1.5px solid #d1d5db; border-radius: 7px; outline: none; font-family: monospace; margin-bottom: 10px; }
+    .sheets-url-input:focus { border-color: #1a56db; }
+    .sheets-help { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; font-size: 0.8rem; color: #0369a1; line-height: 1.6; }
+    .sheets-help ol { padding-left: 16px; margin-top: 6px; }
+    .sheets-help li { margin-bottom: 3px; }
+    .btn-test-sheets { background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 6px; padding: 8px 14px; font-size: 0.82rem; cursor: pointer; font-family: inherit; }
+    .btn-test-sheets:hover { background: #e5e7eb; }
+
+    #edit-modal .modal { max-width: 440px; }
+    .edit-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+    .edit-group { display: flex; flex-direction: column; gap: 4px; }
+    .edit-group label { font-size: 0.8rem; font-weight: 600; color: #374151; }
+    .edit-group input, .edit-group textarea { border: 1.5px solid #d1d5db; border-radius: 7px; padding: 8px 10px; font-size: 0.88rem; font-family: inherit; outline: none; }
+    .edit-group input:focus, .edit-group textarea:focus { border-color: #1a56db; }
+    .edit-notice { font-size: 0.75rem; color: #9ca3af; margin-top: 8px; padding: 7px 10px; background: #f9fafb; border-radius: 6px; }
+
+    #reasons-modal .modal { max-width: 620px; }
+    .reasons-modal-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+    .reasons-modal-header h2 { margin: 0; }
+    .reasons-table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    .reasons-table th { font-size: 0.75rem; font-weight: 600; color: #6b7280; text-align: left; padding: 6px 8px; border-bottom: 2px solid #e5e7eb; white-space: nowrap; }
+    .reasons-table td { padding: 5px 4px; vertical-align: middle; }
+    .reasons-table tr:not(:last-child) td { border-bottom: 1px solid #f3f4f6; }
+    .reasons-table input { width: 100%; border: 1.5px solid #e5e7eb; border-radius: 6px; padding: 6px 8px; font-size: 0.82rem; font-family: inherit; outline: none; background: #fafafa; }
+    .reasons-table input:focus { border-color: #1a56db; background: white; }
+    .reasons-table .td-actions { width: 60px; text-align: center; white-space: nowrap; }
+    .btn-row-del { background: none; border: none; cursor: pointer; color: #9ca3af; font-size: 1rem; padding: 4px 6px; border-radius: 4px; }
+    .btn-row-del:hover { background: #fee2e2; color: #dc2626; }
+    .btn-row-move { background: none; border: none; cursor: pointer; color: #9ca3af; font-size: 0.85rem; padding: 3px 5px; border-radius: 4px; }
+    .btn-row-move:hover { background: #f3f4f6; color: #374151; }
+    .btn-row-move:disabled { opacity: 0.25; cursor: default; }
+    .add-reason-row { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr auto; gap: 6px; align-items: center; padding: 10px; background: #f0f9ff; border-radius: 8px; border: 1.5px dashed #bfdbfe; margin-bottom: 14px; }
+    .add-reason-row input { border: 1.5px solid #d1d5db; border-radius: 6px; padding: 7px 8px; font-size: 0.82rem; font-family: inherit; outline: none; width: 100%; }
+    .add-reason-row input:focus { border-color: #1a56db; }
+    .btn-add-reason { background: #1a56db; color: white; border: none; border-radius: 6px; padding: 8px 14px; font-size: 0.82rem; font-weight: 600; cursor: pointer; font-family: inherit; white-space: nowrap; }
+    .btn-add-reason:hover { background: #1e40af; }
+    .col-header-en { color: #1a56db; }
+
+    .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px); background: #1f2937; color: white; padding: 10px 22px; border-radius: 8px; font-size: 0.88rem; opacity: 0; transition: all 0.3s; z-index: 300; white-space: nowrap; }
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+    .toast.success { background: #059669; }
+    .toast.error   { background: #dc2626; }
+
+    @media (max-width: 520px) {
+      .reason-grid { grid-template-columns: repeat(2, 1fr); }
+      .time-btn .tb-time { font-size: 1.4rem; }
+      .export-section { flex-direction: column; }
+      .add-reason-row { grid-template-columns: 1fr 1fr; }
+      .add-reason-row input:first-child { grid-column: 1 / -1; }
+      .btn-add-reason { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1 id="h-title">Downtime Recorder</h1>
+  <span id="machine-badge" onclick="openMachineModal()">⚙ <span id="machine-name-display">Set Machine</span></span>
+  <span class="sheets-status" onclick="openSheetsModal()">
+    <span class="sheets-dot" id="sheets-dot"></span>
+    <span id="sheets-status-text">Sheets</span>
+  </span>
+  <div class="lang-btns">
+    <button class="lang-btn" data-lang="en" onclick="setLang('en')">EN</button>
+    <button class="lang-btn" data-lang="ko" onclick="setLang('ko')">한국어</button>
+    <button class="lang-btn" data-lang="ru" onclick="setLang('ru')">Рус</button>
+    <button class="lang-btn" data-lang="vi" onclick="setLang('vi')">Việt</button>
+  </div>
+</header>
+
+<div class="container">
+  <div class="date-nav">
+    <button onclick="changeDate(-1)">◀</button>
+    <span id="date-display" title="클릭하여 날짜 선택" onclick="toggleDatePicker()"></span>
+    <div id="dp-popup">
+      <div class="dp-header">
+        <button class="dp-nav" onclick="dpMove(-1)">◀</button>
+        <button class="dp-title" id="dp-title" onclick="dpToggleView()"></button>
+        <button class="dp-nav" onclick="dpMove(1)">▶</button>
+      </div>
+      <div id="dp-body"></div>
+    </div>
+    <button id="today-btn" onclick="goToday()">Today</button>
+    <button onclick="changeDate(1)">▶</button>
+  </div>
+
+  <div class="summary-bar">
+    <div class="summary-card"><div class="val" id="sum-count">0</div><div class="lbl" id="sum-count-lbl">Occurrences</div></div>
+    <div class="summary-card"><div class="val" id="sum-duration">0m</div><div class="lbl" id="sum-dur-lbl">Total Downtime</div></div>
+  </div>
+
+  <div class="records-section">
+    <div class="section-header" id="records-header">Records</div>
+    <div id="records-list"></div>
+  </div>
+
+  <div class="form-section">
+    <div class="form-section-header">
+      <h2 id="form-title">+ Add Downtime</h2>
+      <button class="btn-manage-reasons" onclick="openReasonsModal()">✏️ <span id="lbl-manage-reasons">Manage Reasons</span></button>
+    </div>
+    <div class="time-btns">
+      <div class="time-btn" id="btn-start" onclick="stampTime('start')">
+        <div class="tb-label" id="lbl-start">START</div>
+        <div class="tb-time" id="val-start">--:--</div>
+        <input type="time" class="tb-time-edit" id="inp-time-start"
+               onclick="event.stopPropagation()"
+               oninput="syncTimeEdit('start', this.value)">
+        <div class="tb-hint" id="hint-start">Tap to record time</div>
+      </div>
+      <div class="time-btn" id="btn-end" onclick="stampTime('end')">
+        <div class="tb-label" id="lbl-end">END</div>
+        <div class="tb-time" id="val-end">--:--</div>
+        <input type="time" class="tb-time-edit" id="inp-time-end"
+               onclick="event.stopPropagation()"
+               oninput="syncTimeEdit('end', this.value)">
+        <div class="tb-hint" id="hint-end">Tap to record time</div>
+      </div>
+    </div>
+    <div class="reason-label" id="lbl-reason">Stop Reason</div>
+    <div class="reason-grid" id="reason-grid"></div>
+    <div class="notes-group">
+      <label id="lbl-notes">Notes</label>
+      <textarea id="inp-notes" rows="2"></textarea>
+    </div>
+    <div class="form-actions">
+      <button class="btn-primary" id="btn-save" onclick="saveRecord()">Save</button>
+      <button class="btn-secondary" id="btn-cancel" onclick="cancelForm()" style="display:none;"></button>
+    </div>
+  </div>
+
+  <div class="export-section">
+    <button class="btn-export"     id="btn-exp-day" onclick="exportCSV('day')">📥 Export Today</button>
+    <button class="btn-export-all" id="btn-exp-all" onclick="exportCSV('all')">📦 Export All</button>
+  </div>
+</div>
+
+<!-- 장비명 모달 -->
+<div class="modal-overlay" id="machine-modal">
+  <div class="modal">
+    <h2 id="modal-machine-title">Machine Name</h2>
+    <p id="modal-machine-desc">Enter the machine name for this PC.</p>
+    <input type="text" id="machine-name-input" placeholder="e.g. Machine A">
+    <div class="modal-actions">
+      <button class="btn-primary" onclick="saveMachineName()" id="modal-save-btn">Save</button>
+      <button class="btn-secondary" onclick="closeMachineModal()" id="modal-cancel-btn">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- Sheets 설정 모달 -->
+<div class="modal-overlay" id="sheets-modal">
+  <div class="modal" style="max-width:480px;">
+    <h2>🔗 Google Sheets 연동 설정</h2>
+    <div class="sheets-help">
+      <strong>Apps Script 배포 URL을 입력하세요.</strong>
+      <ol>
+        <li>Google Sheets → 확장 프로그램 → Apps Script</li>
+        <li>코드 붙여넣기 후 저장</li>
+        <li>배포 → 새 배포 → 웹 앱</li>
+        <li>실행: 나 / 액세스: 모든 사용자</li>
+        <li>배포 후 URL 복사 → 아래 입력</li>
+      </ol>
+    </div>
+    <p style="font-size:0.78rem;color:#374151;margin-bottom:6px;font-weight:600;">Apps Script URL</p>
+    <input type="text" class="sheets-url-input" id="sheets-url-input" placeholder="https://script.google.com/macros/s/...">
+    <div style="display:flex;gap:8px;margin-bottom:14px;">
+      <button class="btn-test-sheets" onclick="testSheetsConnection()">🔌 연결 테스트</button>
+      <span id="test-result" style="font-size:0.8rem;align-self:center;color:#6b7280;"></span>
+    </div>
+    <p style="font-size:0.75rem;color:#9ca3af;margin-bottom:4px;">
+      ※ 저장할 때마다 자동으로 시트에 기록됩니다.<br>
+      ※ 수정 시에도 [수정] 표시와 함께 새 행으로 추가됩니다.
+    </p>
+    <div class="modal-actions">
+      <button class="btn-primary" onclick="saveSheetsUrl()">저장</button>
+      <button class="btn-secondary" onclick="closeSheetsModal()">취소</button>
+      <button class="btn-secondary" onclick="clearSheetsUrl()" style="color:#dc2626;border-color:#fca5a5;">연동 해제</button>
+    </div>
+  </div>
+</div>
+
+<!-- 기록 편집 모달 -->
+<div class="modal-overlay" id="edit-modal">
+  <div class="modal">
+    <h2 id="edit-modal-title">Edit Record</h2>
+    <input type="hidden" id="edit-id">
+    <div class="edit-row">
+      <div class="edit-group">
+        <label id="edit-lbl-start">Start Time</label>
+        <input type="time" id="edit-start">
+      </div>
+      <div class="edit-group">
+        <label id="edit-lbl-end">End Time</label>
+        <input type="time" id="edit-end">
+      </div>
+    </div>
+    <div class="edit-group" style="margin-bottom:12px;">
+      <label id="edit-lbl-reason">Reason</label>
+      <input type="text" id="edit-reason">
+    </div>
+    <div class="edit-group" style="margin-bottom:4px;">
+      <label id="edit-lbl-notes">Notes</label>
+      <textarea id="edit-notes" rows="2"></textarea>
+    </div>
+    <div class="edit-notice" id="edit-notice">※ 수정 내용은 시트에 새 행으로 추가됩니다.</div>
+    <div class="modal-actions">
+      <button class="btn-primary" onclick="saveEdit()" id="edit-save-btn">Save</button>
+      <button class="btn-secondary" onclick="closeEditModal()" id="edit-cancel-btn">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<!-- 사유 관리 모달 -->
+<div class="modal-overlay" id="reasons-modal">
+  <div class="modal" style="max-width:640px;">
+    <div class="reasons-modal-header">
+      <h2 id="reasons-modal-title">Manage Stop Reasons</h2>
+    </div>
+    <p id="reasons-modal-desc" style="margin-bottom:14px;">Edit names per language. English is used as the key in CSV exports.</p>
+    <div class="add-reason-row">
+      <input type="text" id="new-en" placeholder="English (key)" maxlength="40">
+      <input type="text" id="new-ko" placeholder="한국어" maxlength="40">
+      <input type="text" id="new-ru" placeholder="Русский" maxlength="40">
+      <input type="text" id="new-vi" placeholder="Tiếng Việt" maxlength="40">
+      <button class="btn-add-reason" onclick="addReason()" id="btn-add-reason">+ Add</button>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="reasons-table">
+        <thead>
+          <tr>
+            <th style="width:28px;"></th>
+            <th class="col-header-en">English</th>
+            <th>한국어</th>
+            <th>Русский</th>
+            <th>Tiếng Việt</th>
+            <th class="td-actions"></th>
+          </tr>
+        </thead>
+        <tbody id="reasons-tbody"></tbody>
+      </table>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-primary" onclick="saveReasons()" id="reasons-save-btn">Save</button>
+      <button class="btn-secondary" onclick="closeReasonsModal()" id="reasons-cancel-btn">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ════════════════════════════════════════
+// Google Sheets 연동
+// ════════════════════════════════════════
+function getSheetsUrl() { return localStorage.getItem('sheetsUrl') || ''; }
+
+function updateSheetsStatusUI() {
+  const url = getSheetsUrl();
+  document.getElementById('sheets-dot').className = 'sheets-dot' + (url ? ' connected' : '');
+  document.getElementById('sheets-status-text').textContent = url ? 'Sheets ✓' : 'Sheets';
+}
+
+async function sendToSheets(record, isEdit) {
+  const url = getSheetsUrl();
+  if (!url) return;
+  const payload = {
+    machine:   localStorage.getItem('machineName') || '',
+    date:      record.date,
+    startTime: record.startTime,
+    endTime:   record.endTime || '',
+    minutes:   calcMinutes(record.startTime, record.endTime) ?? '',
+    reasonKey: record.reasonKey || '',
+    notes:     (isEdit ? '[수정] ' : '') + (record.notes || '')
+  };
+  try {
+    await fetch(url, { method: 'POST', mode: 'no-cors', body: JSON.stringify(payload) });
+    showToast(isEdit ? '✅ 수정 내용 Sheets 전송' : '✅ Sheets 전송 완료', 'success');
+  } catch(err) {
+    showToast('⚠️ Sheets 전송 실패 (로컬 저장됨)', 'error');
+  }
+}
+
+function openSheetsModal() {
+  document.getElementById('sheets-url-input').value = getSheetsUrl();
+  document.getElementById('test-result').textContent = '';
+  document.getElementById('sheets-modal').classList.add('open');
+}
+function closeSheetsModal() { document.getElementById('sheets-modal').classList.remove('open'); }
+
+function saveSheetsUrl() {
+  const url = document.getElementById('sheets-url-input').value.trim();
+  if (url && !url.startsWith('https://script.google.com')) { showToast('⚠️ Apps Script URL을 확인해주세요.', 'error'); return; }
+  localStorage.setItem('sheetsUrl', url);
+  updateSheetsStatusUI();
+  closeSheetsModal();
+  showToast(url ? '🔗 Sheets 연동 저장됨' : '연동 해제됨', 'success');
+}
+
+function clearSheetsUrl() {
+  if (!confirm('Google Sheets 연동을 해제하시겠습니까?')) return;
+  localStorage.removeItem('sheetsUrl');
+  document.getElementById('sheets-url-input').value = '';
+  updateSheetsStatusUI();
+  closeSheetsModal();
+  showToast('연동 해제됨');
+}
+
+async function testSheetsConnection() {
+  const url = document.getElementById('sheets-url-input').value.trim();
+  const el = document.getElementById('test-result');
+  if (!url) { el.textContent = 'URL을 먼저 입력하세요.'; return; }
+  el.textContent = '테스트 중…';
+  try {
+    await fetch(url, { method: 'POST', mode: 'no-cors', body: JSON.stringify({ machine:'[TEST]', date:'TEST', startTime:'00:00', endTime:'00:01', minutes:1, reasonKey:'Test', notes:'연결 테스트' }) });
+    el.style.color = '#059669'; el.textContent = '✅ 요청 전송됨 (시트 확인 필요)';
+  } catch(err) {
+    el.style.color = '#dc2626'; el.textContent = '❌ 연결 실패: ' + err.message;
+  }
+}
+
+// ════════════════════════════════════════
+// 기본 사유 목록
+// ════════════════════════════════════════
+const DEFAULT_REASONS = [
+  { en:'Setting',            ko:'셋팅',       ru:'Наладка',              vi:'Cài đặt' },
+  { en:'Temperature Change', ko:'온도 변경',   ru:'Изм. температуры',     vi:'Thay đổi nhiệt độ' },
+  { en:'Size Change',        ko:'사이즈 변경', ru:'Смена размера',        vi:'Thay đổi kích thước' },
+  { en:'Quality Issue',      ko:'품질 불량',   ru:'Проблема качества',    vi:'Vấn đề chất lượng' },
+  { en:'Cleaning',           ko:'청소',        ru:'Чистка',               vi:'Vệ sinh' },
+  { en:'Needle Issue',       ko:'니들 이슈',   ru:'Проблема иглы',        vi:'Vấn đề kim' },
+  { en:'Purging',            ko:'퍼징',        ru:'Продувка',             vi:'Xả liệu' },
+  { en:'Tail',               ko:'테일',        ru:'Хвост',                vi:'Đuôi chỉ' },
+  { en:'Machine Issue',      ko:'기계 불량',   ru:'Неиспр. оборудования', vi:'Sự cố máy' },
+  { en:'Other',              ko:'기타',        ru:'Прочее',               vi:'Khác' },
+];
+
+// ════════════════════════════════════════
+// 다국어 UI
+// ════════════════════════════════════════
+const UI = {
+  en: {
+    title:'Downtime Recorder', setMachine:'Set Machine', today:'Today',
+    occurrences:'Occurrences', totalDowntime:'Total Downtime', records:'Records',
+    addDowntime:'+ Add Downtime', start:'START', end:'END',
+    tapToRecord:'Tap to record time', tapAgain:'Tap again to reset',
+    stopReason:'Stop Reason', notes:'Notes', notesPlaceholder:'Details, actions taken…',
+    save:'Save', cancel:'Cancel',
+    exportDay:'📥 Export Today CSV', exportAll:'📦 Export All CSV',
+    manageReasons:'Manage Reasons',
+    machineTitle:'Machine Name', machineDesc:'Enter the machine name for this PC.',
+    machinePlaceholder:'e.g. Machine A, Press #1',
+    editTitle:'Edit Record', editStart:'Start Time', editEnd:'End Time', editReason:'Reason', editNotes:'Notes',
+    editNotice:'※ Edited records are added as a new row in Sheets.',
+    reasonsTitle:'Manage Stop Reasons', reasonsDesc:'Edit names per language. English is used as the key in CSV exports.',
+    reasonsAdd:'+ Add', reasonsSave:'Save', reasonsCancel:'Cancel',
+    empty:'No records for this date.',
+    toastSaved:'Saved.', toastDeleted:'Deleted.', toastUpdated:'Updated.',
+    toastNoData:'No data to export.', toastNoTime:'Please set the start time.',
+    toastNoReason:'Please select a reason.', toastNeedMachine:'Please enter a machine name.',
+    toastReasonNeedEn:'English name is required.',
+    toastMachineSet:(n)=>`Machine set to "${n}"`,
+    toastReasonsSaved:'Reasons saved.',
+    confirmDelete:'Delete this record?',
+    mins:(m)=> m<60?`${m}m`:`${Math.floor(m/60)}h ${m%60}m`,
+  },
+  ko: {
+    title:'다운타임 기록', setMachine:'장비명 설정', today:'오늘',
+    occurrences:'발생 건수', totalDowntime:'총 다운타임', records:'기록 목록',
+    addDowntime:'+ 다운타임 추가', start:'시작', end:'종료',
+    tapToRecord:'클릭하여 시간 기록', tapAgain:'다시 클릭하면 초기화',
+    stopReason:'중지 사유', notes:'기타 (메모)', notesPlaceholder:'상세 내용, 조치 사항 등…',
+    save:'저장', cancel:'취소',
+    exportDay:'📥 오늘 CSV 내보내기', exportAll:'📦 전체 CSV 내보내기',
+    manageReasons:'사유 목록 관리',
+    machineTitle:'장비명 설정', machineDesc:'이 PC에서 기록할 장비 이름을 입력하세요.',
+    machinePlaceholder:'예: 사출기 1호, 프레스 A',
+    editTitle:'기록 수정', editStart:'시작 시간', editEnd:'종료 시간', editReason:'중지 사유', editNotes:'메모',
+    editNotice:'※ 수정 내용은 시트에 새 행으로 추가됩니다.',
+    reasonsTitle:'중지 사유 목록 관리', reasonsDesc:'언어별 이름을 수정하세요. English 항목은 CSV 내보내기 키로 사용됩니다.',
+    reasonsAdd:'+ 추가', reasonsSave:'저장', reasonsCancel:'취소',
+    empty:'이 날짜의 기록이 없습니다.',
+    toastSaved:'저장되었습니다.', toastDeleted:'삭제되었습니다.', toastUpdated:'수정되었습니다.',
+    toastNoData:'내보낼 데이터가 없습니다.', toastNoTime:'시작 시간을 기록해주세요.',
+    toastNoReason:'중지 사유를 선택해주세요.', toastNeedMachine:'장비명을 입력하세요.',
+    toastReasonNeedEn:'영문 사유명을 입력해주세요.',
+    toastMachineSet:(n)=>`장비명이 "${n}"으로 설정되었습니다.`,
+    toastReasonsSaved:'사유 목록이 저장되었습니다.',
+    confirmDelete:'이 기록을 삭제하시겠습니까?',
+    mins:(m)=> m<60?`${m}분`:`${Math.floor(m/60)}시간 ${m%60}분`,
+  },
+  ru: {
+    title:'Учёт простоев', setMachine:'Задать оборудование', today:'Сегодня',
+    occurrences:'Кол-во случаев', totalDowntime:'Суммарный простой', records:'Записи',
+    addDowntime:'+ Добавить простой', start:'НАЧАЛО', end:'КОНЕЦ',
+    tapToRecord:'Нажмите для записи', tapAgain:'Нажмите ещё раз для сброса',
+    stopReason:'Причина остановки', notes:'Примечание', notesPlaceholder:'Подробности, принятые меры…',
+    save:'Сохранить', cancel:'Отмена',
+    exportDay:'📥 Экспорт за сегодня', exportAll:'📦 Экспорт всего',
+    manageReasons:'Управление причинами',
+    machineTitle:'Название оборудования', machineDesc:'Введите название оборудования для этого ПК.',
+    machinePlaceholder:'Напр. Станок A, Пресс №1',
+    editTitle:'Редактировать', editStart:'Время начала', editEnd:'Время конца', editReason:'Причина', editNotes:'Примечание',
+    editNotice:'※ Изменения добавляются как новая строка в таблицу.',
+    reasonsTitle:'Управление причинами', reasonsDesc:'Редактируйте названия по языкам. English используется как ключ в CSV.',
+    reasonsAdd:'+ Добавить', reasonsSave:'Сохранить', reasonsCancel:'Отмена',
+    empty:'Записей за эту дату нет.',
+    toastSaved:'Сохранено.', toastDeleted:'Удалено.', toastUpdated:'Обновлено.',
+    toastNoData:'Нет данных для экспорта.', toastNoTime:'Укажите время начала.',
+    toastNoReason:'Выберите причину.', toastNeedMachine:'Введите название оборудования.',
+    toastReasonNeedEn:'Введите название на английском.',
+    toastMachineSet:(n)=>`Оборудование: "${n}"`,
+    toastReasonsSaved:'Список причин сохранён.',
+    confirmDelete:'Удалить эту запись?',
+    mins:(m)=> m<60?`${m} мин`:`${Math.floor(m/60)} ч ${m%60} мин`,
+  },
+  vi: {
+    title:'Ghi nhận dừng máy', setMachine:'Đặt tên máy', today:'Hôm nay',
+    occurrences:'Số lần dừng', totalDowntime:'Tổng thời gian', records:'Danh sách',
+    addDowntime:'+ Thêm sự cố', start:'BẮT ĐẦU', end:'KẾT THÚC',
+    tapToRecord:'Nhấn để ghi thời gian', tapAgain:'Nhấn lại để đặt lại',
+    stopReason:'Lý do dừng', notes:'Ghi chú', notesPlaceholder:'Chi tiết, biện pháp xử lý…',
+    save:'Lưu', cancel:'Hủy',
+    exportDay:'📥 Xuất CSV hôm nay', exportAll:'📦 Xuất tất cả CSV',
+    manageReasons:'Quản lý lý do',
+    machineTitle:'Tên máy', machineDesc:'Nhập tên máy cho PC này.',
+    machinePlaceholder:'VD: Máy A, Máy ép số 1',
+    editTitle:'Chỉnh sửa', editStart:'Giờ bắt đầu', editEnd:'Giờ kết thúc', editReason:'Lý do', editNotes:'Ghi chú',
+    editNotice:'※ Nội dung chỉnh sửa được thêm thành hàng mới trong Sheets.',
+    reasonsTitle:'Quản lý lý do dừng', reasonsDesc:'Chỉnh sửa tên theo ngôn ngữ. English dùng làm key trong file CSV.',
+    reasonsAdd:'+ Thêm', reasonsSave:'Lưu', reasonsCancel:'Hủy',
+    empty:'Không có dữ liệu cho ngày này.',
+    toastSaved:'Đã lưu.', toastDeleted:'Đã xóa.', toastUpdated:'Đã cập nhật.',
+    toastNoData:'Không có dữ liệu để xuất.', toastNoTime:'Vui lòng ghi thời gian bắt đầu.',
+    toastNoReason:'Vui lòng chọn lý do.', toastNeedMachine:'Vui lòng nhập tên máy.',
+    toastReasonNeedEn:'Vui lòng nhập tên tiếng Anh.',
+    toastMachineSet:(n)=>`Đã đặt tên máy: "${n}"`,
+    toastReasonsSaved:'Đã lưu danh sách lý do.',
+    confirmDelete:'Xóa bản ghi này?',
+    mins:(m)=> m<60?`${m} phút`:`${Math.floor(m/60)} giờ ${m%60} phút`,
+  }
+};
+
+// ════════════════════════════════════════
+// 상태
+// ════════════════════════════════════════
+let lang = localStorage.getItem('lang') || 'en';
+let currentDate = todayStr();
+let selectedReason = '';
+let startVal = '';
+let endVal   = '';
+
+function loadReasons() { const s=localStorage.getItem('customReasons'); return s?JSON.parse(s):JSON.parse(JSON.stringify(DEFAULT_REASONS)); }
+function saveReasonsList(list) { localStorage.setItem('customReasons', JSON.stringify(list)); }
+
+window.onload = () => {
+  applyLang(); renderDate(); renderRecords(); updateSheetsStatusUI();
+  const name = localStorage.getItem('machineName');
+  if (!name) openMachineModal();
+  else document.getElementById('machine-name-display').textContent = name;
+};
+
+// ════════════════════════════════════════
+// 언어
+// ════════════════════════════════════════
+function setLang(l) { lang=l; localStorage.setItem('lang',l); applyLang(); renderRecords(); }
+function tx() { return UI[lang]||UI.en; }
+
+function applyLang() {
+  const u=tx();
+  document.getElementById('h-title').textContent=u.title;
+  const mn=localStorage.getItem('machineName');
+  document.getElementById('machine-name-display').textContent=mn||u.setMachine;
+  // Fix: data-lang 속성으로 active 판단 (영어 포함)
+  document.querySelectorAll('.lang-btn').forEach(b=>{
+    b.classList.toggle('active', b.dataset.lang === lang);
+  });
+  document.getElementById('today-btn').textContent=u.today;
+  renderDate();
+  document.getElementById('sum-count-lbl').textContent=u.occurrences;
+  document.getElementById('sum-dur-lbl').textContent=u.totalDowntime;
+  document.getElementById('records-header').textContent=u.records;
+  document.getElementById('form-title').textContent=u.addDowntime;
+  document.getElementById('lbl-manage-reasons').textContent=u.manageReasons;
+  document.getElementById('lbl-start').textContent=u.start;
+  document.getElementById('lbl-end').textContent=u.end;
+  updateTimeHint('start'); updateTimeHint('end');
+  document.getElementById('lbl-reason').textContent=u.stopReason;
+  document.getElementById('lbl-notes').textContent=u.notes;
+  document.getElementById('inp-notes').placeholder=u.notesPlaceholder;
+  document.getElementById('btn-save').textContent=u.save;
+  document.getElementById('btn-cancel').textContent=u.cancel;
+  document.getElementById('btn-exp-day').textContent=u.exportDay;
+  document.getElementById('btn-exp-all').textContent=u.exportAll;
+  document.getElementById('modal-machine-title').textContent=u.machineTitle;
+  document.getElementById('modal-machine-desc').textContent=u.machineDesc;
+  document.getElementById('machine-name-input').placeholder=u.machinePlaceholder;
+  document.getElementById('modal-save-btn').textContent=u.save;
+  document.getElementById('modal-cancel-btn').textContent=u.cancel;
+  document.getElementById('edit-modal-title').textContent=u.editTitle;
+  document.getElementById('edit-lbl-start').textContent=u.editStart;
+  document.getElementById('edit-lbl-end').textContent=u.editEnd;
+  document.getElementById('edit-lbl-reason').textContent=u.editReason;
+  document.getElementById('edit-lbl-notes').textContent=u.editNotes;
+  document.getElementById('edit-notice').textContent=u.editNotice;
+  document.getElementById('edit-save-btn').textContent=u.save;
+  document.getElementById('edit-cancel-btn').textContent=u.cancel;
+  document.getElementById('reasons-modal-title').textContent=u.reasonsTitle;
+  document.getElementById('reasons-modal-desc').textContent=u.reasonsDesc;
+  document.getElementById('btn-add-reason').textContent=u.reasonsAdd;
+  document.getElementById('reasons-save-btn').textContent=u.reasonsSave;
+  document.getElementById('reasons-cancel-btn').textContent=u.reasonsCancel;
+  buildReasonGrid();
+}
+
+// ════════════════════════════════════════
+// 사유
+// ════════════════════════════════════════
+function getReasonLabel(enKey) { const r=loadReasons().find(x=>x.en===enKey); return r?(r[lang]||r.en):enKey; }
+function buildReasonGrid() {
+  document.getElementById('reason-grid').innerHTML=loadReasons().map(r=>{
+    const label=r[lang]||r.en;
+    return `<button class="reason-btn${selectedReason===r.en?' selected':''}" onclick="selectReason('${escAttr(r.en)}',this)">${escHtml(label)}</button>`;
+  }).join('');
+}
+function selectReason(enKey,el) { selectedReason=enKey; document.querySelectorAll('.reason-btn').forEach(b=>b.classList.remove('selected')); el.classList.add('selected'); }
+
+let editingReasons=[];
+function openReasonsModal() { editingReasons=JSON.parse(JSON.stringify(loadReasons())); renderReasonsTable(); clearAddRow(); document.getElementById('reasons-modal').classList.add('open'); }
+function closeReasonsModal() { document.getElementById('reasons-modal').classList.remove('open'); }
+function renderReasonsTable() {
+  document.getElementById('reasons-tbody').innerHTML=editingReasons.map((r,i)=>`
+    <tr>
+      <td><button class="btn-row-move" onclick="moveReason(${i},-1)" ${i===0?'disabled':''}>▲</button><button class="btn-row-move" onclick="moveReason(${i},1)" ${i===editingReasons.length-1?'disabled':''}>▼</button></td>
+      <td><input type="text" value="${escAttr(r.en)}" oninput="updateEditingReason(${i},'en',this.value)" placeholder="English"></td>
+      <td><input type="text" value="${escAttr(r.ko||'')}" oninput="updateEditingReason(${i},'ko',this.value)" placeholder="한국어"></td>
+      <td><input type="text" value="${escAttr(r.ru||'')}" oninput="updateEditingReason(${i},'ru',this.value)" placeholder="Русский"></td>
+      <td><input type="text" value="${escAttr(r.vi||'')}" oninput="updateEditingReason(${i},'vi',this.value)" placeholder="Tiếng Việt"></td>
+      <td class="td-actions"><button class="btn-row-del" onclick="deleteEditingReason(${i})">🗑</button></td>
+    </tr>`).join('');
+}
+function updateEditingReason(idx,field,val) { editingReasons[idx][field]=val; }
+function deleteEditingReason(idx) { editingReasons.splice(idx,1); renderReasonsTable(); }
+function moveReason(idx,dir) { const t=idx+dir; if(t<0||t>=editingReasons.length)return; [editingReasons[idx],editingReasons[t]]=[editingReasons[t],editingReasons[idx]]; renderReasonsTable(); }
+function clearAddRow() { ['new-en','new-ko','new-ru','new-vi'].forEach(id=>document.getElementById(id).value=''); }
+function addReason() {
+  const en=document.getElementById('new-en').value.trim();
+  if(!en){showToast(tx().toastReasonNeedEn);return;}
+  editingReasons.push({en,ko:document.getElementById('new-ko').value.trim(),ru:document.getElementById('new-ru').value.trim(),vi:document.getElementById('new-vi').value.trim()});
+  renderReasonsTable(); clearAddRow(); document.getElementById('new-en').focus();
+}
+function saveReasons() {
+  const valid=editingReasons.filter(r=>r.en.trim());
+  saveReasonsList(valid); closeReasonsModal();
+  if(selectedReason&&!valid.find(r=>r.en===selectedReason)) selectedReason='';
+  buildReasonGrid(); showToast(tx().toastReasonsSaved);
+}
+
+// ════════════════════════════════════════
+// 시간
+// ════════════════════════════════════════
+function stampTime(type) {
+  const now = new Date();
+  const ts = `${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+  if (type === 'start') {
+    startVal = ts;
+    document.getElementById('val-start').textContent = ts;
+    document.getElementById('btn-start').className = 'time-btn set';
+    document.getElementById('inp-time-start').value = ts;
+  } else {
+    endVal = ts;
+    document.getElementById('val-end').textContent = ts;
+    document.getElementById('btn-end').className = 'time-btn set-end';
+    document.getElementById('inp-time-end').value = ts;
+  }
+  updateTimeHint(type);
+}
+
+// 수동 시간 수정 시 변수 동기화
+function syncTimeEdit(type, val) {
+  if (type === 'start') {
+    startVal = val;
+    document.getElementById('val-start').textContent = val || '--:--';
+  } else {
+    endVal = val;
+    document.getElementById('val-end').textContent = val || '--:--';
+  }
+}
+
+function updateTimeHint(type) {
+  const u=tx();
+  if(type==='start') document.getElementById('hint-start').textContent=startVal?u.tapAgain:u.tapToRecord;
+  else               document.getElementById('hint-end').textContent  =endVal  ?u.tapAgain:u.tapToRecord;
+}
+
+// ════════════════════════════════════════
+// 날짜
+// ════════════════════════════════════════
+function todayStr() { return new Date().toISOString().slice(0,10); }
+function formatDateDisplay(str) {
+  const[y,m,d]=str.split('-');const date=new Date(str+'T00:00:00');
+  if(lang==='ko'){const days=['일','월','화','수','목','금','토'];return `${y}년 ${m}월 ${d}일 (${days[date.getDay()]})`;}
+  if(lang==='ru'){const months=['янв','фев','мар','апр','май','июн','июл','авг','сен','окт','ноя','дек'],days=['вс','пн','вт','ср','чт','пт','сб'];return `${d} ${months[date.getMonth()]} ${y} (${days[date.getDay()]})`;}
+  if(lang==='vi'){const days=['CN','T2','T3','T4','T5','T6','T7'];return `${d}/${m}/${y} (${days[date.getDay()]})`;}
+  const months=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],days=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+  return `${days[date.getDay()]}, ${months[date.getMonth()]} ${d}, ${y}`;
+}
+function renderDate() { document.getElementById('date-display').textContent=formatDateDisplay(currentDate); }
+function changeDate(delta) { closeDatePicker(); const d=new Date(currentDate+'T00:00:00');d.setDate(d.getDate()+delta);currentDate=d.toISOString().slice(0,10);renderDate();renderRecords(); }
+function goToday() { closeDatePicker(); currentDate=todayStr();renderDate();renderRecords(); }
+
+// ── 달력 팝업 ─────────────────────────────
+let dpView = 'days';
+let dpYear, dpMonth;
+
+function toggleDatePicker() {
+  const popup = document.getElementById('dp-popup');
+  if (popup.classList.contains('open')) { popup.classList.remove('open'); return; }
+  const parts = currentDate.split('-').map(Number);
+  dpYear = parts[0]; dpMonth = parts[1]; dpView = 'days';
+  renderDp();
+  popup.classList.add('open');
+  const anchor = document.getElementById('date-display').getBoundingClientRect();
+  const vw = document.documentElement.clientWidth;
+  const pw = Math.min(252, vw - 16);
+  const ph = 300;
+  let left = anchor.left + anchor.width / 2 - pw / 2;
+  left = Math.max(8, Math.min(left, vw - pw - 8));
+  let top = anchor.bottom + 6;
+  if (top + ph > window.innerHeight - 8) top = Math.max(8, anchor.top - ph - 6);
+  popup.style.left = left + 'px';
+  popup.style.top  = top + 'px';
+  popup.style.width = pw + 'px';
+}
+
+function closeDatePicker() { document.getElementById('dp-popup').classList.remove('open'); }
+
+function dpMove(dir) {
+  if (dpView === 'days') {
+    dpMonth += dir;
+    if (dpMonth > 12) { dpMonth = 1; dpYear++; }
+    if (dpMonth < 1)  { dpMonth = 12; dpYear--; }
+  } else {
+    dpYear += dir;
+  }
+  renderDp();
+}
+
+function dpToggleView() { dpView = dpView === 'days' ? 'months' : 'days'; renderDp(); }
+
+function renderDp() {
+  const titleEl = document.getElementById('dp-title');
+  const body    = document.getElementById('dp-body');
+  const todayParts = todayStr().split('-').map(Number);
+
+  if (dpView === 'months') {
+    titleEl.textContent = dpYear + '년';
+    const months = ['1월','2월','3월','4월','5월','6월','7월','8월','9월','10월','11월','12월'];
+    body.innerHTML = `<div class="dp-month-grid">${months.map((mn, i) => {
+      const sel = dpYear === +currentDate.slice(0,4) && (i+1) === +currentDate.slice(5,7);
+      return `<button class="dp-month-btn${sel?' selected':''}" onclick="dpSelectMonth(${i+1})">${mn}</button>`;
+    }).join('')}</div>`;
+    return;
+  }
+
+  titleEl.textContent = `${dpYear}년 ${dpMonth}월`;
+  const firstDay    = new Date(dpYear, dpMonth - 1, 1).getDay();
+  const daysInMonth = new Date(dpYear, dpMonth, 0).getDate();
+  const dows = ['일','월','화','수','목','금','토'];
+  let html = `<div class="dp-grid">${dows.map(d=>`<div class="dp-dow">${d}</div>`).join('')}`;
+  for (let i = 0; i < firstDay; i++) html += `<button class="dp-day empty"></button>`;
+  for (let d = 1; d <= daysInMonth; d++) {
+    const ds = `${dpYear}-${String(dpMonth).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const isToday    = dpYear===todayParts[0] && dpMonth===todayParts[1] && d===todayParts[2];
+    const isSelected = ds === currentDate;
+    html += `<button class="dp-day${isToday?' today':''}${isSelected?' selected':''}" onclick="dpSelectDay('${ds}')">${d}</button>`;
+  }
+  html += '</div>';
+  body.innerHTML = html;
+}
+
+function dpSelectMonth(m) { dpMonth = m; dpView = 'days'; renderDp(); }
+function dpSelectDay(dateStr) { currentDate = dateStr; renderDate(); renderRecords(); closeDatePicker(); }
+
+document.addEventListener('click', e => {
+  const popup   = document.getElementById('dp-popup');
+  const display = document.getElementById('date-display');
+  if (popup && popup.classList.contains('open') && !popup.contains(e.target) && e.target !== display) {
+    popup.classList.remove('open');
+  }
+});
+
+// ════════════════════════════════════════
+// 데이터 CRUD
+// ════════════════════════════════════════
+function getAll()         { return JSON.parse(localStorage.getItem('downtimeRecords')||'[]'); }
+function saveAll(records) { localStorage.setItem('downtimeRecords',JSON.stringify(records)); }
+function getForDate(date) { return getAll().filter(r=>r.date===date).sort((a,b)=>a.startTime.localeCompare(b.startTime)); }
+function calcMinutes(s,e) { if(!s||!e)return null;const[sh,sm]=s.split(':').map(Number),[eh,em]=e.split(':').map(Number),d=(eh*60+em)-(sh*60+sm);return d>0?d:null; }
+
+function saveRecord() {
+  const u=tx();
+  if(!startVal)      {showToast(u.toastNoTime);  return;}
+  if(!selectedReason){showToast(u.toastNoReason);return;}
+  const records=getAll();
+  const newRec={id:Date.now().toString(),date:currentDate,startTime:startVal,endTime:endVal,reasonKey:selectedReason,notes:document.getElementById('inp-notes').value.trim()};
+  records.push(newRec);
+  saveAll(records);
+  sendToSheets(newRec, false);
+  resetForm(); renderRecords(); showToast(u.toastSaved);
+}
+
+function deleteRecord(id) {
+  if(!confirm(tx().confirmDelete))return;
+  saveAll(getAll().filter(r=>r.id!==id));
+  renderRecords(); showToast(tx().toastDeleted);
+}
+
+function openEditModal(id) {
+  const rec=getAll().find(r=>r.id===id); if(!rec)return;
+  document.getElementById('edit-id').value    =id;
+  document.getElementById('edit-start').value =rec.startTime;
+  document.getElementById('edit-end').value   =rec.endTime||'';
+  document.getElementById('edit-reason').value=getReasonLabel(rec.reasonKey||rec.reason||'');
+  document.getElementById('edit-notes').value =rec.notes||'';
+  document.getElementById('edit-modal').classList.add('open');
+}
+
+function saveEdit() {
+  const u=tx(), id=document.getElementById('edit-id').value;
+  const start=document.getElementById('edit-start').value;
+  const end  =document.getElementById('edit-end').value;
+  const reasonText=document.getElementById('edit-reason').value.trim();
+  const notes=document.getElementById('edit-notes').value.trim();
+  if(!start||!reasonText){showToast(u.toastNoReason);return;}
+  const reasons=loadReasons();
+  const match=reasons.find(r=>r[lang]===reasonText||r.en===reasonText);
+  const reasonKey=match?match.en:reasonText;
+  const updated={startTime:start,endTime:end,reasonKey,notes};
+  // Fix: 원본 기록의 날짜 사용
+  const allRecs = getAll();
+  const origRec = allRecs.find(r => r.id === id);
+  saveAll(allRecs.map(r=>r.id===id?{...r,...updated}:r));
+  sendToSheets({date: origRec ? origRec.date : currentDate, ...updated}, true);
+  closeEditModal(); renderRecords(); showToast(u.toastUpdated);
+}
+
+function closeEditModal() { document.getElementById('edit-modal').classList.remove('open'); }
+function cancelForm()     { resetForm(); }
+function resetForm() {
+  startVal='';endVal='';selectedReason='';
+  document.getElementById('val-start').textContent='--:--';
+  document.getElementById('val-end').textContent='--:--';
+  document.getElementById('btn-start').className='time-btn';
+  document.getElementById('btn-end').className='time-btn';
+  document.getElementById('inp-time-start').value='';
+  document.getElementById('inp-time-end').value='';
+  document.getElementById('inp-notes').value='';
+  document.getElementById('btn-cancel').style.display='none';
+  updateTimeHint('start');updateTimeHint('end');buildReasonGrid();
+}
+
+// ════════════════════════════════════════
+// 렌더링
+// ════════════════════════════════════════
+function renderRecords() {
+  const u=tx(),records=getForDate(currentDate),list=document.getElementById('records-list');
+  if(!records.length){list.innerHTML=`<div class="empty-msg">${u.empty}</div>`;document.getElementById('sum-count').textContent='0';document.getElementById('sum-duration').textContent=u.mins(0);return;}
+  let totalMin=0;
+  list.innerHTML=records.map(r=>{
+    const min=calcMinutes(r.startTime,r.endTime); if(min)totalMin+=min;
+    const label=getReasonLabel(r.reasonKey||r.reason||'');
+    return `<div class="record-item">
+      <div class="record-time">${r.startTime} ~ ${r.endTime||'?'}<span class="duration">${min!==null?u.mins(min):'-'}</span></div>
+      <div class="record-content"><div class="reason">${escHtml(label)}</div>${r.notes?`<div class="notes">${escHtml(r.notes)}</div>`:''}</div>
+      <div class="record-actions">
+        <button class="btn-icon" onclick="openEditModal('${r.id}')">✏️</button>
+        <button class="btn-icon del" onclick="deleteRecord('${r.id}')">🗑</button>
+      </div>
+    </div>`;
+  }).join('');
+  document.getElementById('sum-count').textContent=records.length;
+  document.getElementById('sum-duration').textContent=u.mins(totalMin);
+}
+
+// ════════════════════════════════════════
+// 장비명
+// ════════════════════════════════════════
+function openMachineModal() {
+  document.getElementById('machine-name-input').value=localStorage.getItem('machineName')||'';
+  document.getElementById('machine-modal').classList.add('open');
+  setTimeout(()=>document.getElementById('machine-name-input').focus(),100);
+}
+function closeMachineModal() { if(!localStorage.getItem('machineName'))return; document.getElementById('machine-modal').classList.remove('open'); }
+function saveMachineName() {
+  const name=document.getElementById('machine-name-input').value.trim();
+  if(!name){showToast(tx().toastNeedMachine);return;}
+  localStorage.setItem('machineName',name);
+  document.getElementById('machine-name-display').textContent=name;
+  document.getElementById('machine-modal').classList.remove('open');
+  showToast(tx().toastMachineSet(name));
+}
+
+// ════════════════════════════════════════
+// CSV
+// ════════════════════════════════════════
+function exportCSV(mode) {
+  const u=tx(),machine=localStorage.getItem('machineName')||'Machine';
+  let records=getAll(),filename;
+  if(mode==='day'){records=records.filter(r=>r.date===currentDate);filename=`Downtime_${machine}_${currentDate}.csv`;}
+  else{records.sort((a,b)=>a.date.localeCompare(b.date)||a.startTime.localeCompare(b.startTime));filename=`Downtime_${machine}_All.csv`;}
+  if(!records.length){showToast(u.toastNoData);return;}
+  const BOM='\uFEFF',header='Machine,Date,Start,End,Minutes,Reason,Notes\n';
+  const rows=records.map(r=>{const min=calcMinutes(r.startTime,r.endTime);return[machine,r.date,r.startTime,r.endTime||'',min??'',r.reasonKey||r.reason||'',r.notes||''].map(csvCell).join(',');}).join('\n');
+  const blob=new Blob([BOM+header+rows],{type:'text/csv;charset=utf-8;'});
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');
+  a.href=url;a.download=filename;a.click();URL.revokeObjectURL(url);
+  showToast(filename);
+}
+function csvCell(v){const s=String(v??'');return(s.includes(',')||s.includes('"')||s.includes('\n'))?'"'+s.replace(/"/g,'""')+'"':s;}
+
+// ════════════════════════════════════════
+// 유틸
+// ════════════════════════════════════════
+function escHtml(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function escAttr(s){return String(s).replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+let toastTimer;
+function showToast(msg,type=''){
+  const el=document.getElementById('toast');
+  el.textContent=msg;el.className='toast'+(type?' '+type:'');el.classList.add('show');
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2500);
+}
+
+['edit-modal','machine-modal','reasons-modal','sheets-modal'].forEach(id=>{
+  document.getElementById(id).addEventListener('click',e=>{
+    if(e.target!==document.getElementById(id))return;
+    if(id==='machine-modal')closeMachineModal();
+    else if(id==='edit-modal')closeEditModal();
+    else if(id==='reasons-modal')closeReasonsModal();
+    else closeSheetsModal();
+  });
+});
+document.getElementById('machine-name-input').addEventListener('keydown',e=>{if(e.key==='Enter')saveMachineName();});
+document.getElementById('new-en').addEventListener('keydown',e=>{if(e.key==='Enter')addReason();});
+</script>
+</body>
+</html>
